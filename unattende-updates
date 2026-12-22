@@ -1,0 +1,54 @@
+#!/bin/bash
+sudo nano /etc/ssh/sshd_config
+adduser owner
+sudo usermod -aG sudo owner
+
+set -euo pipefail
+
+echo "=== Setting up unattended updates ==="
+
+# Require root
+if [[ $EUID -ne 0 ]]; then
+    echo "Run this script as root: sudo bash $0"
+    exit 1
+fi
+
+# Update package lists
+apt-get update
+
+# Install unattended upgrades
+DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    unattended-upgrades \
+    apt-listchanges
+
+# Enable automatic security updates
+cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+EOF
+
+# Configure unattended upgrades
+cat > /etc/apt/apt.conf.d/50unattended-upgrades <<'EOF'
+Unattended-Upgrade::Origins-Pattern {
+    "origin=Ubuntu,codename=${distro_codename}-security";
+    "origin=Debian,codename=${distro_codename}-security";
+};
+
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "false";
+EOF
+
+# Enable and start service
+systemctl enable --now apt-daily.timer
+systemctl enable --now apt-daily-upgrade.timer
+
+# Verify configuration
+echo ""
+echo "=== Configuration complete ==="
+
+systemctl status apt-daily-upgrade.timer --no-pager
+echo ""
+echo "Automatic security updates enabled."
+echo "Reboot policy: Manual"
